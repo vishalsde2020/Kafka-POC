@@ -1,0 +1,123 @@
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: kafka-consumer-scaler
+  namespace: kafka-autoscale
+spec:
+  scaleTargetRef:
+    name: kafka-consumer
+    kind: Deployment
+  
+  # Scaling behavior
+  pollingInterval: 30  # Check lag every 30 seconds
+  cooldownPeriod: 60   # Wait 60s before scaling down
+  minReplicaCount: 1   # Minimum number of consumer pods
+  maxReplicaCount: 10  # Maximum number of consumer pods
+  
+  # Advanced scaling options
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 300  # Wait 5 min before scaling down
+          policies:
+          - type: Percent
+            value: 50  # Scale down by max 50% of current replicas
+            periodSeconds: 60
+          - type: Pods
+            value: 2   # Or max 2 pods at a time
+            periodSeconds: 60
+          selectPolicy: Min  # Use the minimum of the two policies
+        scaleUp:
+          stabilizationWindowSeconds: 0  # Scale up immediately
+          policies:
+          - type: Percent
+            value: 100  # Double the replicas
+            periodSeconds: 15
+          - type: Pods
+            value: 4    # Or add max 4 pods at a time
+            periodSeconds: 15
+          selectPolicy: Max  # Use the maximum of the two policies
+  
+  # Kafka lag trigger
+  triggers:
+  - type: kafka
+    metadata:
+      # Kafka connection
+      bootstrapServers: kafka-cluster-kafka-bootstrap:9092
+      consumerGroup: consumer-group
+      topic: test-topic
+      
+      # Scaling threshold
+      # Scale when average lag per consumer exceeds this value
+      lagThreshold: "1000"
+      
+      # Offset reset policy
+      offsetResetPolicy: earliest
+      
+      # Partition assignment strategy
+      # Options: roundrobin, range, sticky
+      partitionLimitation: "6"  # Match topic partition count
+      
+      # Allow idle consumers (for partition count < replica count)
+      allowIdleConsumers: "true"
+    
+    # Authentication (if using SASL/SSL)
+    # authenticationRef:
+    #   name: kafka-auth-trigger
+
+---
+# Optional: Kafka authentication secret
+# Uncomment and configure if using SASL/TLS
+# apiVersion: v1
+# kind: Secret
+# metadata:
+#   name: kafka-auth-secret
+#   namespace: kafka-autoscale
+# type: Opaque
+# stringData:
+#   sasl: "plaintext"
+#   username: "your-username"
+#   password: "your-password"
+#   tls: "enable"
+#   ca: |
+#     -----BEGIN CERTIFICATE-----
+#     ...
+#     -----END CERTIFICATE-----
+#   cert: |
+#     -----BEGIN CERTIFICATE-----
+#     ...
+#     -----END CERTIFICATE-----
+#   key: |
+#     -----BEGIN PRIVATE KEY-----
+#     ...
+#     -----END PRIVATE KEY-----
+# ---
+# apiVersion: keda.sh/v1alpha1
+# kind: TriggerAuthentication
+# metadata:
+#   name: kafka-auth-trigger
+#   namespace: kafka-autoscale
+# spec:
+#   secretTargetRef:
+#   - parameter: sasl
+#     name: kafka-auth-secret
+#     key: sasl
+#   - parameter: username
+#     name: kafka-auth-secret
+#     key: username
+#   - parameter: password
+#     name: kafka-auth-secret
+#     key: password
+#   - parameter: tls
+#     name: kafka-auth-secret
+#     key: tls
+#   - parameter: ca
+#     name: kafka-auth-secret
+#     key: ca
+#   - parameter: cert
+#     name: kafka-auth-secret
+#     key: cert
+#   - parameter: key
+#     name: kafka-auth-secret
+#     key: key

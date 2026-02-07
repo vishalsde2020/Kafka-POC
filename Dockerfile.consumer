@@ -1,0 +1,43 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy requirements
+COPY requirements.txt .
+
+# Install Python dependencies
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Copy consumer application
+COPY consumer/ ./consumer/
+
+# Create health check endpoint
+RUN echo '#!/usr/bin/env python3\n\
+from http.server import HTTPServer, BaseHTTPRequestHandler\n\
+import sys\n\
+class HealthHandler(BaseHTTPRequestHandler):\n\
+    def do_GET(self):\n\
+        if self.path == "/health":\n\
+            self.send_response(200)\n\
+            self.send_header("Content-type", "text/plain")\n\
+            self.end_headers()\n\
+            self.wfile.write(b"OK")\n\
+        else:\n\
+            self.send_response(404)\n\
+            self.end_headers()\n\
+    def log_message(self, format, *args):\n\
+        pass\n\
+if __name__ == "__main__":\n\
+    HTTPServer(("", 8000), HealthHandler).serve_forever()\n\
+' > /app/healthcheck.py && chmod +x /app/healthcheck.py
+
+# Expose metrics port
+EXPOSE 8000
+
+# Run consumer
+CMD ["python", "consumer/consumer.py"]
